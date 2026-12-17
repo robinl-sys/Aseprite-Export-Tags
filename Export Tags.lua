@@ -4,18 +4,19 @@ if not s then app.alert("No Sprite") return end
 
 --Tag Check
 if #s.tags == 0 then app.alert("No Tags to Export") return end
-	
+
 local tag_options = {"All Tags"};
 
 for i, tag in ipairs(s.tags) do tag_options[i+1] = tag.name; end
-	
+
 --
 local dlg = Dialog("Export Tags")
-local file_type_list = { "ase", "aseprite", "bmp", "gif", "jpeg", "jpg", "png",  };
+local file_type_list = { "png", "gif", "ase", "aseprite", "bmp", "jpeg", "jpg" };
 local export_options = { "Strips", "Animation"}
 local strip_options = {"Horizontal", "Vertical"}
+local animation_formats = { gif = true, ase = true, aseprite = true }
 
-local Warning = {false, false}
+local Warning = {false, false, false}
 local Note = {false}
 
 
@@ -26,21 +27,45 @@ local s_save = true
 local s_export_tag = tag_options[1]
 local s_export_type = export_options[1]
 local s_export_strip_type = strip_options[1]
+local s_export_file_type = file_type_list[1]
+local s_simple_names = true
+
+local function SplitPath(fullpath)
+	local dir, name = "", fullpath
+	local slash = fullpath:match(".*()[/\\]")
+	if slash then
+		dir = fullpath:sub(1, slash)
+		name = fullpath:sub(slash + 1)
+	end
+	local base, ext = name:match("^(.*)%.([^%.\\/]+)$")
+	if base == nil then base = name; ext = "" end
+	return dir, base, ext
+end
+
+local function OutputFilename(dir, base, tag, ext, is_strip)
+	if s_simple_names then
+		return dir .. base .. "-" .. tag.name .. "." .. ext
+	elseif is_strip then
+		return dir .. base .. "_" .. tag.name .. "_strip" .. tag.frames .. "." .. ext
+	else
+		return dir .. base .. "_" .. tag.name .. "." .. ext
+	end
+end
 
 --Methods
 local function AddLayer(_sprite, _tag, _dest, _source)
 
 	if _source.isImage then
-	
+
 		local new_Layer = _sprite:newLayer()
-						
+
 		new_Layer.parent		= _dest
 		new_Layer.name 			= _source.name
 		new_Layer.opacity 		= _source.opacity
 		new_Layer.blendMode 	= _source.blendMode
 		new_Layer.isVisible 	= _source.isVisible
 		new_Layer.isEditable 	= _source.isEditable
-		
+
 		local m
 		for m = 1, _tag.frames do
 
@@ -48,259 +73,268 @@ local function AddLayer(_sprite, _tag, _dest, _source)
 			local new_frame = _sprite.frames[m]
 			new_frame.duration = frame.duration
 			local Cel = _source:cel(frame.frameNumber)
-			
-			if Cel ~= nil then 
+
+			if Cel ~= nil then
 				local new_Cel = new_Layer.sprite:newCel(new_Layer, new_frame, Cel.image, Cel.position)
 				new_Cel.color = Cel.color
 				new_Cel.opacity = Cel.opacity
 				new_Cel.data = Cel.data
-			
+
 			end
-			
+
 		end
-	
+
 	else
-	
+
 		local new_Group = _sprite:newGroup()
-		
+
 		new_Group.parent		= _dest
 		new_Group.name 			= _source.name
 		new_Group.opacity 		= _source.opacity
 		new_Group.blendMode 	= _source.blendMode
 		new_Group.isVisible 	= _source.isVisible
 		new_Group.isEditable 	= _source.isEditable
-		
-		
+
+
 		for l, cur_Layer in ipairs(_source.layers) do AddLayer(_sprite, _tag, new_Group, cur_Layer) end
-	
+
 	end
 
 end
 
 local function UpdateDialog()
 
-	local path, file, extension = string.match(dlg.data.dir, "(.-)([^\\]-([^\\%.]+))$")
-	
 	--Update Vars
 	s_close = dlg.data.d_close
 	s_save 	= dlg.data.d_save
 
-	s_export_tag 		= dlg.data.d_export_tag 		
-	s_export_type 		= dlg.data.d_export_type 		
-	s_export_strip_type = dlg.data.d_export_strip_type 
-	
-	--
-	gif_export = (extension == "gif" )
-	can_anim_export = ( (extension == "ase" ) or (extension == "aseprite" ) or (extension == "gif" ) )
-	
+	s_export_tag 		= dlg.data.d_export_tag
+	s_export_type 		= dlg.data.d_export_type
+	s_export_strip_type = dlg.data.d_export_strip_type
+	s_export_file_type 	= dlg.data.d_file_type
+	s_simple_names 		= dlg.data.d_simple_names
+
+	local is_anim_format = animation_formats[s_export_file_type] == true
+
 	--Update Stuff
-	dlg	
+	dlg
 		:modify{ id="d_export_strip_type", visible=(s_export_type == "Strips"), enabled=true}
-		
+
 		--:modify{ id="d_close", visible=true, enabled=(s_export_type == "Animation")}
 		--:modify{ id="d_save", visible=true, enabled=(s_export_type == "Animation")}
-	
+
 	--Warning
 	local _warning_active = false
-	Warning[1] = (gif_export and (s_export_type ~= "Animation") )
-	Warning[2] = ( (not can_anim_export) and (s_export_type == "Animation") )
-	
+	Warning[1] = (s_export_file_type == "gif" and s_export_type ~= "Animation")
+	Warning[2] = ((not is_anim_format) and s_export_type == "Animation")
+	Warning[3] = ((s_export_file_type == "ase" or s_export_file_type == "aseprite") and s_export_type ~= "Animation")
+
 	for i = 1, #Warning do
 		dlg:modify{ id=("Warning_" .. tostring(i)), visible=Warning[i]}
 		if Warning[i] then _warning_active = true end
 		end
-		
+
 	--Notes
 	Note[1] = s_export_type == "Animation"
-	
-	for i = 1, #Note do 
+
+	for i = 1, #Note do
 		dlg:modify{ id=("Note_" .. tostring(i)), visible=Note[i]}
 		end
-	
+
 	dlg:modify{ id="ok", enabled= (not _warning_active) }
-	
+
 	--	:modify{ id="prefix", visible=(s_export_type == "Strips"), enabled=true}
 
 	end
-	
+
 local function RunProgram(data)
-	
+
 	UpdateDialog()
-	
+
 	if data.dir == "" then
 		app.alert("No Directory chosen")
 		dlg:close()
-		end
-	
-	local path, file, extension = string.match(data.dir, "(.-)([^\\]-([^\\%.]+))$")
-	
-	file = file:match("(.+)%..+")
-	if file == nil then file = ""
-	else file = (file .. "_") 
-		end
-		
-	extension = "." .. extension
-		 
+		return
+	end
+
+	local path, file = SplitPath(data.dir)
+	if file == "" then
+		local _, sprite_base = SplitPath(s.filename or "")
+		file = (sprite_base ~= "") and sprite_base or "sprite"
+	end
+
+	local ext = s_export_file_type
+
 	local export_tag_list
-	if s_export_tag == "All Tags" then 
+	if s_export_tag == "All Tags" then
 		export_tag_list = s.tags
 	else
 		for i,tag in ipairs(s.tags) do
 			if s_export_tag == tag.name then export_tag_list = {tag} end
 			end
-		
+
 		end
-	 
+
 	if s_export_type == "Strips" then 		--Strip Packing
-		
+
 		for i, tag in ipairs(export_tag_list) do
-			
+
 			local new_img
-			
+
 			if s_export_strip_type == "Horizontal" then new_img = Image(s.width*tag.frames, s.height)
 			else new_img = Image(s.width, s.height*tag.frames) end
-			
+
 			for j = 0, tag.frames - 1 do
-				
-				if s_export_strip_type == "Horizontal" then 
+
+				if s_export_strip_type == "Horizontal" then
 					new_img:drawSprite(s, tag.fromFrame.frameNumber + j , Point(s.width*j, 0)  )
-				else 
+				else
 					new_img:drawSprite(s, tag.fromFrame.frameNumber + j , Point(0, s.height*j) )
 				end
-			
+
 			end
 
-			new_img:saveAs(path .. file .. tag.name .. "_strip" .. tag.frames .. extension)
+			new_img:saveAs(OutputFilename(path, file, tag, ext, true))
 		end
-		
+
 	return
-		
+
 	end
-		
+
 	if s_export_type == "Animation" then 	--Animation
-		
-		if gif_export then
-			
+
+		if ext == "gif" then
+
 			for i, tag in ipairs(export_tag_list) do
-				
+
 				local new_spr = Sprite(s.spec)
 				local _layer = new_spr.layers[1]
-			
+
 				for j = 0, tag.frames - 1 do
-				
+
 					local new_img = Image(s.width, s.height)
 					new_img:drawSprite(s, tag.fromFrame.frameNumber + j )
-					
+
 					local new_Frame = new_spr:newEmptyFrame()
 					new_spr:newCel(_layer, new_Frame, new_img )
-					
+
 					end
-				
+
 				new_spr:deleteFrame(1)
-				
-				new_spr:saveAs(path .. file .. tag.name .. extension)
+
+				new_spr:saveAs(OutputFilename(path, file, tag, ext, false))
 				new_spr:close()
-				
+
 			end
-			
+
 			--]]
-			
+
 		else
-			
+
 			for i, tag in ipairs(export_tag_list) do
-				
+
 				local new_spr = Sprite(s.spec)
-				
+
 				for m = 1, tag.frames do new_spr:newFrame() end
 				new_spr:deleteFrame(1)
-				
+
 				for l, cur_Layer in ipairs(s.layers) do AddLayer(new_spr, tag, new_spr, cur_Layer) end
-					
+
 				new_spr:deleteLayer( new_spr.layers[1] )
-					
-				new_spr:saveAs(path .. file .. tag.name .. extension)
+
+				new_spr:saveAs(OutputFilename(path, file, tag, ext, false))
 				new_spr:close()
-				
+
 				end
-			
+
 			--]]
 		end
-			
+
 		return
-			
+
 	end
-		
+
 	if s_export_type == "Sprite Sheet" then --Sheet Packing
-		
+
 		local sheet_w = s.width
 		local sheet_h = s.height * #export_tag_list
-		
+
 		for i, tag in ipairs(export_tag_list) do
 			sheet_w = math.max(s.width * tag.frames, sheet_w)
 			end
-		
+
 		local new_img = Image(sheet_w, sheet_h)
-		
+
 		for i, tag in ipairs(export_tag_list) do
 			for j = 0, tag.frames - 1 do
 				new_img:drawSprite(s, tag.fromFrame.frameNumber + j ,  Point(s.width*j, s.height * (i-1))  )
-				end	
+				end
 			end
-			
-		local img_filename = path .. file .. "sheet" .. extension
+
+		local img_filename = path .. file .. (s_simple_names and "-sheet." or "_sheet.") .. ext
 		new_img:saveAs(img_filename)
 		app.open(img_filename)
-		
+
 		return
 		end
-	
+
 	end
 
 local function Main()
 
-	dlg 
+	dlg
 		:combobox{ id="d_export_tag",
-			label="Tags", 
-			options=tag_options, 
-			onchange=function() UpdateDialog() end  
+			label="Tags",
+			options=tag_options,
+			onchange=function() UpdateDialog() end
 			}
 		:combobox{ id="d_export_type",
 			label="Export Type",
-			options=export_options, 
-			onchange=function() UpdateDialog() end 
+			options=export_options,
+			onchange=function() UpdateDialog() end
 			}
 		:combobox{ id="d_export_strip_type", options=strip_options,}
-		
-		:file{ id="dir", 
-			label="Select Directory", 
-			title="Output File", 
-			open=false, 
-			save=true, 
-			filename=s.filename, 
-			entry=true, 
-			filetypes=file_type_list, 
+		:combobox{ id="d_file_type",
+			label="File Type",
+			options=file_type_list,
+			onchange=function() UpdateDialog() end
+			}
+		:check{ id="d_simple_names",
+			text="Simple names (filename-tag.ext)",
+			selected=s_simple_names
+			}
+
+		:file{ id="dir",
+			label="Select Directory",
+			title="Output File",
+			open=false,
+			save=true,
+			filename=s.filename,
+			entry=true,
+			filetypes=file_type_list,
 			onchange=function() UpdateDialog() end
 			}
 		--:entry(id = "prefix", label:"File Prefix", text="spr_")s
-		
+
 		--:check{ id="d_close", text="Close Files", selected=s_close}
 		--:check{ id="d_save", text="Save Files", selected=s_save}
 
 	--Warning Messages
 		:label{ id="Warning_1", label="", text="Alert: GIFs can only be exported as an Animation"}
-		:label{ id="Warning_2", label="", text="Alert: PNGs (and other formats) can not be exported as an Animation"}
+		:label{ id="Warning_2", label="", text="Alert: Only GIF, ASE, and ASEPRITE files can be exported as an Animation"}
+		:label{ id="Warning_3", label="", text="Alert: ASE/ASEPRITE files can only be exported as an Animation"}
 		:label{ id="Note_1", label="", text = "Note: Animation Export is going to fill your recent files list."}
-		
+
 	--Footer Buttons
-		:button{id="ok", 
-			text="&Export", 
-			onclick=function() RunProgram(dlg.data) dlg:close() end 
+		:button{id="ok",
+			text="&Export",
+			onclick=function() RunProgram(dlg.data) dlg:close() end
 			}
 		:button{text="&Cancel"}
 		:show{wait=false}
-		
+
 	UpdateDialog(dlg)
-	
+
 	end
 
 --Execute
